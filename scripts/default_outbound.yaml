@@ -1,0 +1,115 @@
+version: "1"
+entry_node: intro
+nodes:
+  intro:
+    description: Cold open; permission to continue.
+    allowed_intents: ["yes", "no", "busy", "unclear"]
+    templates:
+      default: "Hi, this is {{company}} calling about {{topic}}. Do you have a quick minute?"
+    transitions:
+      "yes": qualify_need
+      "no": polite_exit
+      busy: reschedule
+      unclear: clarify_intro
+      default: clarify_intro
+  clarify_intro:
+    allowed_intents: ["yes", "no", "busy", "unclear"]
+    templates:
+      default: "Totally fair — is now an okay time for a twenty-second pitch, or should I try you later?"
+    transitions:
+      "yes": qualify_need
+      "no": polite_exit
+      busy: reschedule
+      unclear: clarify_intro
+      default: clarify_intro
+  qualify_need:
+    allowed_intents: [interested, not_fit, need_info, unclear]
+    templates:
+      default: "Great. Teams like yours use us to {{value_prop}}. Is that something you're actively looking at this quarter?"
+    transitions:
+      interested: offer_meeting
+      not_fit: polite_exit
+      need_info: answer_faq
+      unclear: qualify_need
+      default: qualify_need
+  answer_faq:
+    allowed_intents: [interested, not_fit, unclear]
+    templates:
+      default: "Happy to share more offline — the fastest next step is a 15-minute fit call. Open to Tuesday or Wednesday?"
+    transitions:
+      interested: offer_meeting
+      not_fit: polite_exit
+      unclear: answer_faq
+      default: answer_faq
+  offer_meeting:
+    allowed_intents: [accept_slot, decline, unclear]
+    required_slots: [email]
+    templates:
+      default: "Perfect. What email should I send the invite to?"
+    transitions:
+      accept_slot: confirm_booking
+      decline: polite_exit
+      unclear: offer_meeting
+      default: offer_meeting
+    tools:
+      - id: crm_log_touch
+        when: on_exit
+        params:
+          stage: "meeting_offered"
+  confirm_booking:
+    allowed_intents: [thanks, unclear]
+    templates:
+      default: "You're set — you'll see a calendar invite shortly. Anything else I can line up while we're here?"
+    transitions:
+      thanks: wrap_up
+      unclear: wrap_up
+      default: wrap_up
+    tools:
+      - id: schedule_meeting
+        when: on_enter
+        params:
+          email: "{{email}}"
+          slot_hint: "{{preferred_time}}"
+      - id: crm_log_touch
+        when: on_enter
+        params:
+          stage: "meeting_scheduled"
+  reschedule:
+    allowed_intents: [thanks, unclear]
+    templates:
+      default: "No problem. Want me to try tomorrow morning, or is there a better window?"
+    transitions:
+      thanks: wrap_up
+      unclear: wrap_up
+      default: wrap_up
+    tools:
+      - id: crm_log_touch
+        when: on_enter
+        params:
+          stage: "reschedule_requested"
+  polite_exit:
+    allowed_intents: [thanks, unclear]
+    templates:
+      default: "Thanks for your time — I'll close the loop here. Have a great day."
+    transitions:
+      thanks: wrap_up
+      unclear: wrap_up
+      default: wrap_up
+    tools:
+      - id: crm_log_touch
+        when: on_enter
+        params:
+          stage: "closed_not_interested"
+  wrap_up:
+    allowed_intents: [thanks, unclear]
+    templates:
+      default: "Sounds good. You'll get a confirmation email shortly."
+    transitions:
+      thanks: end
+      unclear: end
+      default: end
+  end:
+    allowed_intents: []
+    templates:
+      default: ""
+    transitions: {}

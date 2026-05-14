@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sales-outbound-bot"
+version = "0.1.0"
+description = "Deterministic low-latency conversational orchestration runtime for outbound sales automation (LangGraph + FastAPI)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.30.0",
+  "langgraph>=0.2.50",
+  "langgraph-checkpoint-sqlite>=2.0.0",
+  "aiosqlite>=0.20.0",
+  "langchain-core>=0.3.0",
+  "pydantic>=2.7.0",
+  "pydantic-settings>=2.2.0",
+  "pyyaml>=6.0.0",
+  "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+llm = [
+  "langchain-openai>=0.2.0",
+]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[project.scripts]
+sales-bot-api = "sales_outbound_bot.main:run"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
