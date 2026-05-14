@@ -6,19 +6,53 @@
 
 # Sales Outbound Orchestration Runtime
 
-**Deterministic, low-latency conversational orchestration for outbound sales automation** — a **graph-based interaction runtime** with **constrained tool execution**, not an open-ended chatbot or autonomous agent.
+Deterministic, low-latency conversational orchestration for outbound sales automation.
 
-| | |
+This is a **graph-based runtime with constrained tool execution**. It is built for teams that want **auditable control flow**, **predictable behavior**, and **production-safe automation**, not an open-ended chatbot that invents its own process.
+
+## What It Is
+
+- A sales conversation engine driven by a **versioned YAML script**.
+- A fixed **LangGraph runtime** that executes the same bounded pipeline on every turn.
+- A **tool-guarded system** where side effects only run when the script explicitly allows them.
+- An API-first service with **checkpointed state**, **streaming updates**, and **testable behavior**.
+
+## Why It Exists
+
+Most AI sales demos are flexible but hard to trust in production.
+
+This project takes the opposite approach:
+
+- conversation policy lives in data, not prompts
+- transitions are explicit and reviewable
+- tools are typed, registered, and scoped
+- the model is optional and only used for **intent disambiguation**
+
+That makes the system easier to debug, test, review, and ship.
+
+## Why This Approach Is Strong
+
+| Area | Why it is better |
 |---|---|
-| **Policy** | Versioned YAML: intents, transitions, templates, per-node tools. |
-| **Procedure** | Fixed LangGraph pipeline (compile-time script checks + runtime checkpointer). |
-| **Models** | Optional small LLM for **intent labels only** when heuristics return `unclear` — it does **not** pick the next node or call tools. |
+| **Control** | The graph and YAML transitions decide the flow, not the model. |
+| **Safety** | Tools cannot run unless the active node allows them. |
+| **Latency** | Heuristics handle the hot path; LLM calls are only a fallback. |
+| **Auditability** | State, tool traces, and transitions are persisted and inspectable. |
+| **Maintainability** | Sales logic can be updated in YAML without rewriting core runtime code. |
+
+## What You Get
+
+- FastAPI API for conversation creation, messaging, streaming, and state inspection
+- SQLite-backed local checkpointing with a clean seam for shared backends later
+- Helper scripts for dev, tests, and smoke validation
+- Pytest coverage for compiler, flow, and runtime behavior
+- CI for Python 3.11 and 3.12
 
 **Docs:** [Architecture](docs/ARCHITECTURE.md) · [Runtime flow](docs/RUNTIME_FLOW.md) · [Example traces](docs/EXAMPLE_TRACES.md) · [Latency & benchmarks](docs/BENCHMARKS_AND_LATENCY.md) · [Demo checklist](docs/DEMO.md) · [Doc index](docs/README.md)
 
 ---
 
-## Quick start
+## How To Start
 
 **Requirements:** Python **3.11+**, `bash`, `curl` (for smoke test). Windows: use Git Bash or WSL for the helper scripts.
 
@@ -41,14 +75,31 @@ cp .env.example .env               # optional
 sales-bot-api                      # http://127.0.0.1:8000
 ```
 
-**Verify:**
+## How To Verify It Works
+
+Run the two checks below:
 
 ```bash
 bash scripts/test.sh               # pytest
 bash scripts/smoke_test.sh         # API on :8001 + curl (set PORT=… to override)
 ```
 
-CI runs the same tests on **Python 3.11 and 3.12** (see [.github/workflows/ci.yml](.github/workflows/ci.yml)). After you push to GitHub, add a workflow badge to this README if you want a live status chip (replace `OWNER/REPO` in the Actions badge URL).
+Expected result:
+
+- `scripts/test.sh` passes the pytest suite
+- `scripts/smoke_test.sh` starts the API, creates a conversation, advances the graph, reads checkpoint state, and confirms SSE output
+
+CI runs the same checks on **Python 3.11 and 3.12** in [.github/workflows/ci.yml](.github/workflows/ci.yml).
+
+## Final Result
+
+If setup is correct, you end up with:
+
+- a running local API at `http://127.0.0.1:8000`
+- a deterministic conversation runtime that can be exercised over HTTP
+- persisted thread state and tool traces
+- passing local tests and smoke validation
+- a repo that is ready to show on GitHub without requiring readers to reverse-engineer the architecture first
 
 ---
 
