@@ -5,10 +5,10 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from sales_outbound_bot.graph import build_graph, load_script_and_settings
 from sales_outbound_bot.logging_config import configure_logging
@@ -72,30 +72,64 @@ class AppState:
 STATE = AppState()
 
 
-@asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    compiled, settings = load_script_and_settings()
-    configure_logging(settings)
-    workflow = build_graph(compiled, settings)
-    logging.getLogger(__name__).info(
-        "startup",
-        extra={"structured": {**describe_checkpoint_backend(settings), "script": str(settings.script_path)}},
-    )
-    async with build_async_checkpointer(settings) as checkpointer:
-        STATE.graph = workflow.compile(checkpointer=checkpointer)
-        STATE.settings = settings
-        yield
+def _format_startup_error(exc: Exception) -> str:
+    if isinstance(exc, ValidationError):
+        return f"Invalid environment configuration:\n{exc}"
+    return str(exc)
 
 
-app = FastAPI(title="Sales Outbound Bot", version="0.1.0", lifespan=lifespan)
+def _build_runtime(settings: Settings | None = None) -> tuple[Any, Settings]:
+    try:
+        compiled, resolved_settings = load_script_and_settings(settings=settings)
+    except Exception as exc:
+        raise RuntimeError(_format_startup_error(exc)) from exc
+    configure_logging(resolved_settings)
+    workflow = build_graph(compiled, resolved_settings)
+    return workflow, resolved_settings
 
 
-@app.get("/health")
+def create_app(settings: Settings | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            workflow, resolved_settings = _build_runtime(settings)
+            logging.getLogger(__name__).info(
+                "startup",
+                extra={
+                    "structured": {
+                        **describe_checkpoint_backend(resolved_settings),
+                        "script": str(resolved_settings.script_path),
+                    }
+                },
+            )
+            async with build_async_checkpointer(resolved_settings) as checkpointer:
+                STATE.graph = workflow.compile(checkpointer=checkpointer)
+                STATE.settings = resolved_settings
+                yield
+        except Exception as exc:
+            logging.basicConfig(level=logging.INFO)
+            logging.getLogger(__name__).exception("startup_failed: %s", _format_startup_error(exc))
+            raise RuntimeError(
+                "Application startup failed. Review the error above and check .env.example for working local defaults."
+            ) from exc
+        finally:
+            STATE.graph = None
+            STATE.settings = None
+
+    application = FastAPI(title="Sales Outbound Bot", version="0.1.0", lifespan=lifespan)
+    application.include_router(router)
+    return application
+
+
+router = APIRouter()
+
+
+@router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/v1/conversations", response_model=CreateConversationResponse)
+@router.post("/v1/conversations", response_model=CreateConversationResponse)
 async def create_conversation() -> CreateConversationResponse:
     if STATE.graph is None:
         raise HTTPException(status_code=503, detail="Graph not ready")
@@ -116,7 +150,7 @@ async def create_conversation() -> CreateConversationResponse:
     )
 
 
-@app.post("/v1/conversations/{thread_id}/messages", response_model=MessageResponse)
+@router.post("/v1/conversations/{thread_id}/messages", response_model=MessageResponse)
 async def append_message(thread_id: str, body: MessageRequest) -> MessageResponse:
     if STATE.graph is None:
         raise HTTPException(status_code=503, detail="Graph not ready")
@@ -143,7 +177,7 @@ async def append_message(thread_id: str, body: MessageRequest) -> MessageRespons
     )
 
 
-@app.post("/v1/conversations/{thread_id}/messages/stream")
+@router.post("/v1/conversations/{thread_id}/messages/stream")
 async def append_message_stream(thread_id: str, body: MessageRequest) -> StreamingResponse:
     if STATE.graph is None:
         raise HTTPException(status_code=503, detail="Graph not ready")
@@ -164,7 +198,7 @@ async def append_message_stream(thread_id: str, body: MessageRequest) -> Streami
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
-@app.get("/v1/conversations/{thread_id}")
+@router.get("/v1/conversations/{thread_id}")
 async def get_conversation(thread_id: str) -> dict[str, Any]:
     if STATE.graph is None:
         raise HTTPException(status_code=503, detail="Graph not ready")
@@ -189,3 +223,6 @@ def run() -> None:
     import uvicorn
 
     uvicorn.run("sales_outbound_bot.main:app", host="0.0.0.0", port=8000, reload=False)
+
+
+app = create_app()

@@ -4,11 +4,12 @@ Use this checklist so a **15-minute infra review** or **customer pilot** feels d
 
 ## Pre-flight (5 minutes)
 
-- [ ] `python3 -m venv .venv && source .venv/bin/activate`
-- [ ] `pip install -e .`
-- [ ] `cp .env.example .env` (optional keys for LLM path)
-- [ ] `sales-bot-api` running; `curl -s http://127.0.0.1:8000/health` returns `{"status":"ok"}`
-- [ ] Terminal width ≥ 100 cols for `jq` output
+- [ ] From repo root: `chmod +x scripts/*.sh` if needed (some git clients drop executable bits).
+- [ ] **Option A:** `bash scripts/dev.sh` (creates `.venv`, installs `.[dev]`, copies `.env` if missing, serves on **:8000**).
+- [ ] **Option B:** `python3 -m venv .venv && source .venv/bin/activate` then `pip install -e ".[dev]"` and `sales-bot-api`.
+- [ ] `curl -s http://127.0.0.1:8000/health` returns `{"status":"ok"}` when the API is up.
+- [ ] Optional regression: `bash scripts/smoke_test.sh` (starts API on **:8001** by default so it can run beside dev).
+- [ ] Terminal width ≥ 100 cols for `jq` output.
 
 ## Narrative arc (10 minutes)
 

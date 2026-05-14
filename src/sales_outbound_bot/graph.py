@@ -43,8 +43,9 @@ def build_graph(compiled: CompiledScript, settings: Settings) -> StateGraph:
 def load_script_and_settings(
     script_path: Path | None = None,
     checkpoint_path: Path | None = None,
+    settings: Settings | None = None,
 ) -> tuple[CompiledScript, Settings]:
-    settings = get_settings()
+    settings = settings or get_settings()
     if script_path:
         settings.script_path = script_path
     if checkpoint_path:

@@ -1,8 +1,54 @@
+<!-- Badges: static stack signals (CI status uses your repo URL once pushed — see .github/workflows/ci.yml) -->
+![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?style=flat-square&logo=fastapi&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-orchestration-111?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)
+
 # Sales Outbound Orchestration Runtime
 
-**A deterministic, low-latency conversational orchestration runtime for outbound sales automation.**
+**Deterministic, low-latency conversational orchestration for outbound sales automation** — a **graph-based interaction runtime** with **constrained tool execution**, not an open-ended chatbot or autonomous agent.
 
-This repository is a **constrained conversational execution engine**: business policy lives in a **compiled YAML state machine** and a **fixed LangGraph topology**. An optional **small-model LLM** may label user *intent* when keyword routing is ambiguous; it does **not** choose graph transitions, invoke tools, or rewrite the script. The result is closer to **production AI infrastructure** (auditable control flow, bounded side effects) than to an open-ended “AI chatbot” or autonomous agent demo.
+| | |
+|---|---|
+| **Policy** | Versioned YAML: intents, transitions, templates, per-node tools. |
+| **Procedure** | Fixed LangGraph pipeline (compile-time script checks + runtime checkpointer). |
+| **Models** | Optional small LLM for **intent labels only** when heuristics return `unclear` — it does **not** pick the next node or call tools. |
+
+**Docs:** [Architecture](docs/ARCHITECTURE.md) · [Runtime flow](docs/RUNTIME_FLOW.md) · [Example traces](docs/EXAMPLE_TRACES.md) · [Latency & benchmarks](docs/BENCHMARKS_AND_LATENCY.md) · [Demo checklist](docs/DEMO.md) · [Doc index](docs/README.md)
+
+---
+
+## Quick start
+
+**Requirements:** Python **3.11+**, `bash`, `curl` (for smoke test). Windows: use Git Bash or WSL for the helper scripts.
+
+**Recommended (one terminal):**
+
+```bash
+git clone <YOUR_FORK_OR_REMOTE_URL> sales-outbound-bot
+cd sales-outbound-bot
+chmod +x scripts/*.sh    # once, if your git checkout did not preserve +x
+bash scripts/dev.sh      # creates .venv, installs .[dev], copies .env if missing, runs API on :8000
+```
+
+**Manual install (any shell):**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+cp .env.example .env               # optional
+sales-bot-api                      # http://127.0.0.1:8000
+```
+
+**Verify:**
+
+```bash
+bash scripts/test.sh               # pytest
+bash scripts/smoke_test.sh         # API on :8001 + curl (set PORT=… to override)
+```
+
+CI runs the same tests on **Python 3.11 and 3.12** (see [.github/workflows/ci.yml](.github/workflows/ci.yml)). After you push to GitHub, add a workflow badge to this README if you want a live status chip (replace `OWNER/REPO` in the Actions badge URL).
 
 ---
 
@@ -25,8 +71,7 @@ This repository is a **constrained conversational execution engine**: business p
 15. [Repository layout](#repository-layout)
 16. [Roadmap](#roadmap)
 17. [Further reading](#further-reading)
-
----
+18. [License](#license)
 
 ## System overview
 
@@ -40,8 +85,6 @@ This repository is a **constrained conversational execution engine**: business p
 | **Streaming** | SSE exposes **per-node** graph updates for evaluation and integration testing without a UI. |
 
 **Stack:** FastAPI · LangGraph · Pydantic · asyncio · SQLite (`aiosqlite`) · optional OpenAI for intent disambiguation.
-
----
 
 ## Architecture
 
@@ -96,8 +139,6 @@ flowchart LR
 
 Deep dive, ADRs, and extension points: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
----
-
 ## Runtime execution flow
 
 Each **user turn** (after the opening assistant message) follows the same pipeline:
@@ -110,9 +151,7 @@ Each **user turn** (after the opening assistant message) follows the same pipeli
 6. **`compose_reply`** — Render the template for the **new** current node; append bounded `memory_turns` and a rolling summary line.
 7. **`prune_transcript`** — Drop older LangChain messages via `RemoveMessage` when over `transcript_max_messages`.
 
-Step-by-step diagrams and invariants: [docs/RUNTIME_FLOW.md](docs/RUNTIME_FLOW.md).
-
----
+More detail: [docs/RUNTIME_FLOW.md](docs/RUNTIME_FLOW.md).
 
 ## Deterministic graph orchestration
 
@@ -122,16 +161,12 @@ Step-by-step diagrams and invariants: [docs/RUNTIME_FLOW.md](docs/RUNTIME_FLOW.m
 
 This design targets **compliance and evals**: given the same script version and intent labels, you get reproducible paths (modulo explicit randomness in tools, which should be mocked in tests).
 
----
-
 ## Constrained tool execution
 
-- **Registration:** Tools exist in a small typed registry (`tools/definitions.py`). The **script compiler** rejects unknown tool IDs at load time.
+- **Registration:** Tools live in a typed registry (`tools/definitions.py`). The **script compiler** rejects unknown tool IDs at load time.
 - **Context:** Only tools listed on the **current** YAML node (for the active transition phase) can run—no global tool dump to a model.
 - **Execution:** `tools/runner.py` applies per-attempt wall timeouts (thread pool), bounded retries, and structured trace rows appended to `tool_trace`.
-- **Schemas:** `tools/schemas.py` holds JSON-shaped metadata for documentation and for future constrained tool registration without changing runtime semantics today.
-
----
+- **Schemas:** `tools/schemas.py` holds JSON-shaped metadata for documentation and future constrained tool registration.
 
 ## YAML script system
 
@@ -143,7 +178,7 @@ Scripts are **data**, not code: `version`, `entry_node`, and a `nodes` map. Each
 - `required_slots` — optional hints for extraction.
 - `tools` — list of `{ id, when: on_enter | on_exit, params }` with `{{slot}}` interpolation into tool args.
 
-**Example node** (from `scripts/default_outbound.yaml` — meeting offer with CRM touch on exit):
+**Example node** (from [`scripts/default_outbound.yaml`](scripts/default_outbound.yaml)):
 
 ```yaml
   offer_meeting:
@@ -163,8 +198,6 @@ Scripts are **data**, not code: `version`, `entry_node`, and a `nodes` map. Each
           stage: "meeting_offered"
 ```
 
----
-
 ## State management
 
 `GraphState` (Pydantic) is the single persisted conversation record (via LangGraph):
@@ -180,38 +213,30 @@ Scripts are **data**, not code: `version`, `entry_node`, and a `nodes` map. Each
 | `memory_turns` | Capped `{role, text}` snippets for future context without full transcripts. |
 | `script_version` | Script compatibility for migrations. |
 
----
-
 ## Memory optimization strategy
 
-- **Do not** send the full transcript to the intent classifier; latest user turn (+ optional compact hints) only.
-- **Rolling summary** is updated with a deterministic one-line append per turn (capped by `memory_summary_max_chars`).
-- **`memory_turns`** stores short snippets (capped pairs via `memory_turn_pairs` and `memory_snippet_max_chars`).
-- **`prune_transcript`** keeps the checkpointer’s `messages` channel near `transcript_max_messages` to control checkpoint size and replay cost.
+- **Do not** send the full transcript to the intent classifier; latest user turn only.
+- **Rolling summary** — deterministic one-line append per turn (capped by `memory_summary_max_chars`).
+- **`memory_turns`** — short snippets (capped pairs via `memory_turn_pairs` and `memory_snippet_max_chars`).
+- **`prune_transcript`** — keeps the checkpointer’s `messages` channel near `transcript_max_messages`.
 
-Rationale and suggested eval metrics: [docs/BENCHMARKS_AND_LATENCY.md](docs/BENCHMARKS_AND_LATENCY.md).
-
----
+Rationale: [docs/BENCHMARKS_AND_LATENCY.md](docs/BENCHMARKS_AND_LATENCY.md).
 
 ## Scalability strategy
 
-- **API replicas are stateless:** all session data lives in the checkpointer keyed by `thread_id` (`configurable` in LangGraph).
-- **Horizontal scale:** add replicas behind a load balancer; use a **shared** Postgres (or managed) checkpointer instead of local SQLite.
-- **Job fan-out:** `scaling/queue.py` defines a `SessionJobQueue` protocol; the in-memory implementation is a placeholder for Redis Streams / Celery / internal job bus—graph code stays unchanged.
-- **Tool I/O:** real integrations should be async HTTP clients with strict timeouts; the runner’s thread pool is a guardrail for synchronous handlers today.
-
----
+- **API replicas are stateless:** session data lives in the checkpointer keyed by `thread_id`.
+- **Horizontal scale:** load balancer + **shared** Postgres (or managed) checkpointer instead of local SQLite.
+- **Job fan-out:** `scaling/queue.py` — `SessionJobQueue` protocol; in-memory stub today for Redis/Celery-style workers later.
+- **Tool I/O:** production integrations should prefer async HTTP with strict timeouts; the runner’s thread pool guards synchronous handlers.
 
 ## Production deployment
 
-1. **Build:** `pip install -e .` (or bake a container from the same `pyproject.toml`).
-2. **Config:** copy `.env.example` → `.env`; set `SALES_BOT_CHECKPOINT_BACKEND=sqlite` or swap to Postgres saver in `persistence/checkpointer.py` when ready.
-3. **Run:** `sales-bot-api` (uvicorn on `0.0.0.0:8000` by default in `main:run`).
+1. **Build:** `pip install -e .` or a container image from `pyproject.toml`.
+2. **Config:** `.env` from [`.env.example`](.env.example); defaults use SQLite under `./data/`.
+3. **Run:** `sales-bot-api` (uvicorn `0.0.0.0:8000` in `main:run`).
 4. **Health:** `GET /health` for orchestrators.
-5. **Data:** default SQLite path under `./data/` (gitignored pattern for `*.sqlite3`); ensure persistent volume in K8s/ECS.
-6. **Secrets:** never commit `.env`; use platform secret stores for API keys.
-
----
+5. **Data:** mount a persistent volume for `./data` (or your configured checkpoint path).
+6. **Secrets:** never commit `.env`; use your platform’s secret store.
 
 ## HTTP API
 
@@ -225,115 +250,80 @@ Rationale and suggested eval metrics: [docs/BENCHMARKS_AND_LATENCY.md](docs/BENC
 
 ### Curl examples
 
+`bash scripts/dev.sh` serves on **8000** by default. `bash scripts/smoke_test.sh` uses **8001** so it can run alongside dev (override with `PORT=…`).
+
+`jq` is optional; omit pipes to `jq` if it is not installed.
+
 ```bash
-# From repository root, with venv activated and API running:
 BASE=http://127.0.0.1:8000
 
-# 1) Start a session
 resp=$(curl -sS -X POST "$BASE/v1/conversations")
 echo "$resp" | jq .
 THREAD_ID=$(echo "$resp" | jq -r .thread_id)
 
-# 2) First user reply (after reading opening from step 1)
 curl -sS -X POST "$BASE/v1/conversations/$THREAD_ID/messages" \
   -H 'Content-Type: application/json' \
   -d '{"text":"Yes, I have a minute."}' | jq .
 
-# 3) Inspect durable state
 curl -sS "$BASE/v1/conversations/$THREAD_ID" | jq .
 
-# 4) SSE (Ctrl+C to stop)
 curl -sSN -X POST "$BASE/v1/conversations/$THREAD_ID/messages/stream" \
   -H 'Content-Type: application/json' \
   -d '{"text":"Sure, go ahead."}'
 ```
 
-Sample transcripts (for eval notebooks or review packets): [docs/EXAMPLE_TRACES.md](docs/EXAMPLE_TRACES.md).
+More traces: [docs/EXAMPLE_TRACES.md](docs/EXAMPLE_TRACES.md).
 
----
+### Optional LLM intent path
+
+```bash
+pip install -e ".[llm]"
+# Set OPENAI_API_KEY in .env — see .env.example
+```
 
 ## Observability hooks
 
-- **Logging:** `logging_config.py` — text or single-line JSON (`SALES_BOT_LOG_JSON=true`); use log aggregation in prod.
-- **Tool spans:** `observability/hooks.py` — `ToolSpanHooks` no-op base class; implement to emit OpenTelemetry, LangSmith runs, or internal metrics without changing graph nodes.
-- **Startup metadata:** API logs checkpoint backend and script path on boot.
+- **Logging:** `logging_config.py` — text or JSON lines (`SALES_BOT_LOG_JSON=true`).
+- **Tool spans:** `observability/hooks.py` — `ToolSpanHooks` base class for LangSmith / OpenTelemetry.
+- **Startup:** API logs checkpoint backend and script path on boot.
 
-`SALES_BOT_LANGSMITH_TRACING` is reserved to toggle vendor wiring from settings once connected.
-
----
+`SALES_BOT_LANGSMITH_TRACING` is reserved for wiring from settings.
 
 ## Latency and evaluation benchmarks
 
-This service is **optimized for predictable tail latency** over raw model cleverness:
+- **Hot path:** heuristic intent avoids extra RPCs.
+- **Cold path:** one short LLM call when `unclear`, closed label set.
+- **Tools:** bounded time and retries.
 
-- **Hot path:** regex/heuristic intent avoids network round-trips.
-- **Cold path:** single short LLM call only when `unclear`, with a one-line prompt and a closed label set.
-- **Tools:** bounded time and retries prevent hung workers from stalling the graph.
-
-Concrete measurement methodology, suggested benchmarks, and SLO examples: [docs/BENCHMARKS_AND_LATENCY.md](docs/BENCHMARKS_AND_LATENCY.md).
-
----
+Methodology and SLO discussion: [docs/BENCHMARKS_AND_LATENCY.md](docs/BENCHMARKS_AND_LATENCY.md).
 
 ## Demo readiness
 
-Checklist, script, and “what to show” order: [docs/DEMO.md](docs/DEMO.md).
-
----
+Checklist and narrative: [docs/DEMO.md](docs/DEMO.md).
 
 ## Repository layout
 
 | Path | Purpose |
 |------|---------|
-| `scripts/` | Campaign YAML (source of truth for dialogue policy). |
-| `src/sales_outbound_bot/graph.py` | LangGraph wiring + script load/compile entry. |
-| `src/sales_outbound_bot/runtime/pipeline.py` | Node implementations (keep orchestration readable). |
-| `src/sales_outbound_bot/script/` | Pydantic models + compiler. |
-| `src/sales_outbound_bot/tools/` | Handlers, runner, JSON schemas. |
-| `src/sales_outbound_bot/persistence/` | Async checkpointer factory. |
-| `src/sales_outbound_bot/scaling/` | Queue protocol + stub. |
-| `src/sales_outbound_bot/observability/` | Hooks for traces/metrics. |
-| `tests/` | Flow + compiler regression tests. |
-| `docs/` | Architecture, traces, latency, demo guide. |
-
----
+| [`scripts/`](scripts/) | Campaign YAML + `dev.sh` / `test.sh` / `smoke_test.sh`. |
+| [`src/sales_outbound_bot/graph.py`](src/sales_outbound_bot/graph.py) | LangGraph wiring + script load/compile. |
+| [`src/sales_outbound_bot/runtime/pipeline.py`](src/sales_outbound_bot/runtime/pipeline.py) | Node implementations. |
+| [`src/sales_outbound_bot/script/`](src/sales_outbound_bot/script/) | Pydantic models + compiler. |
+| [`src/sales_outbound_bot/tools/`](src/sales_outbound_bot/tools/) | Handlers, runner, JSON schemas. |
+| [`src/sales_outbound_bot/persistence/`](src/sales_outbound_bot/persistence/) | Async checkpointer factory. |
+| [`src/sales_outbound_bot/scaling/`](src/sales_outbound_bot/scaling/) | Queue protocol + stub. |
+| [`src/sales_outbound_bot/observability/`](src/sales_outbound_bot/observability/) | Trace/metric hooks. |
+| [`tests/`](tests/) | Flow + compiler tests. |
+| [`docs/`](docs/) | Architecture, traces, latency, demo. |
 
 ## Roadmap
 
 | Phase | Focus |
 |-------|--------|
-| **Now** | SQLite + async API; compiler; tool guardrails; documentation for infra review. |
-| **Next** | Postgres checkpointer; Redis-backed `SessionJobQueue`; real CRM/scheduler HTTP tools with async clients. |
-| **Then** | LangSmith (or OTEL) implementation behind `ToolSpanHooks`; canary deployments per `script_version`. |
-| **Explicit non-goals** | No telephony in-repo, no auth UI, no analytics dashboards, no multi-agent planners. |
-
----
-
-## Quick start
-
-```bash
-cd /path/to/this/repo
-python3 -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e .
-cp .env.example .env        # optional: configure keys and paths
-sales-bot-api               # serves http://127.0.0.1:8000
-```
-
-Optional LLM intent path:
-
-```bash
-pip install -e ".[llm]"
-# Set OPENAI_API_KEY in .env (see .env.example)
-```
-
-Run tests:
-
-```bash
-pip install -e ".[dev]"
-pytest -q
-```
-
----
+| **Now** | SQLite + async API; compiler; tool guardrails; docs for infra review. |
+| **Next** | Postgres checkpointer; Redis-backed queue; real CRM/scheduler HTTP tools. |
+| **Then** | LangSmith or OTEL behind `ToolSpanHooks`; canary by `script_version`. |
+| **Non-goals** | Telephony in-repo, auth UI, analytics dashboards, multi-agent planners. |
 
 ## Further reading
 
@@ -346,8 +336,6 @@ pytest -q
 | [docs/BENCHMARKS_AND_LATENCY.md](docs/BENCHMARKS_AND_LATENCY.md) | Latency design + eval methodology |
 | [docs/DEMO.md](docs/DEMO.md) | Demo checklist |
 
----
+## License
 
-## License and contributions
-
-Project metadata lives in `pyproject.toml`. For internal infra review, treat `scripts/default_outbound.yaml` as the **policy artifact** under change control alongside application code.
+Package metadata is in [`pyproject.toml`](pyproject.toml). Add a root **`LICENSE`** file when you open-source or distribute the package. Treat [`scripts/default_outbound.yaml`](scripts/default_outbound.yaml) as a **policy artifact** under the same change control as code.

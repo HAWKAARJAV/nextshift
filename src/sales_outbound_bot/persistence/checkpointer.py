@@ -18,8 +18,15 @@ async def build_async_checkpointer(settings: Settings) -> AsyncIterator[BaseChec
         yield MemorySaver()
         return
 
-    async with AsyncSqliteSaver.from_conn_string(str(settings.checkpoint_path)) as saver:
-        yield saver
+    settings.ensure_runtime_paths()
+    try:
+        async with AsyncSqliteSaver.from_conn_string(str(settings.checkpoint_path)) as saver:
+            yield saver
+    except Exception as exc:  # pragma: no cover - depends on sqlite/runtime environment
+        raise RuntimeError(
+            f"Failed to initialize SQLite checkpoint backend at {settings.checkpoint_path}. "
+            "Check that the path is writable or switch SALES_BOT_CHECKPOINT_BACKEND=memory for local runs."
+        ) from exc
 
 
 def describe_checkpoint_backend(settings: Settings) -> dict[str, Any]:

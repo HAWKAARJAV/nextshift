@@ -5,7 +5,10 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-data/*.sqlite3
+data/
+.coverage
+.env.local
+smoke-test.log
 .env
 dist/
 *.egg-info/
