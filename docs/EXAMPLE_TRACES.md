@@ -13,7 +13,7 @@ Synthetic but **realistic** traces for evaluation packets and design reviews. Fi
   "thread_id": "8f2c1b0a-…",
   "opening": "Hi, this is Acme calling about pipeline automation. Do you have a quick minute?",
   "current_node": "intro",
-  "script_version": "1"
+  "script_version": "2"
 }
 ```
 
@@ -34,7 +34,7 @@ Synthetic but **realistic** traces for evaluation packets and design reviews. Fi
   "thread_id": "8f2c1b0a-…",
   "reply": "Great. Teams like yours use us to cut manual CRM work. Is that something you're actively looking at this quarter?",
   "current_node": "qualify_need",
-  "script_version": "1",
+  "script_version": "2",
   "slots": {},
   "tool_trace": [],
   "fast_path": true,

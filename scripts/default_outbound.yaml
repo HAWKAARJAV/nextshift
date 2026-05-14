@@ -1,4 +1,4 @@
-version: "1"
+version: "2"
 entry_node: intro
 nodes:
   intro:
@@ -22,33 +22,231 @@ nodes:
       busy: reschedule
       unclear: clarify_intro
       default: clarify_intro
+
   qualify_need:
-    allowed_intents: [interested, not_fit, need_info, unclear]
+    allowed_intents:
+      - interested
+      - not_fit
+      - need_info
+      - competitor_stack
+      - already_using_crm
+      - pricing_objection
+      - budget_objection
+      - timing_objection
+      - hesitant
+      - feature_question
+      - compliance_question
+      - procurement_flow
+      - not_decision_maker
+      - callback_request
+      - unclear
     templates:
       default: "Great. Teams like yours use us to {{value_prop}}. Is that something you're actively looking at this quarter?"
     transitions:
       interested: offer_meeting
       not_fit: polite_exit
       need_info: answer_faq
+      feature_question: answer_faq
+      compliance_question: answer_faq
+      competitor_stack: handle_competitor
+      already_using_crm: handle_competitor
+      pricing_objection: handle_pricing
+      budget_objection: handle_pricing
+      timing_objection: handle_timing
+      hesitant: clarify_interest
+      procurement_flow: handle_procurement
+      not_decision_maker: handle_not_dm
+      callback_request: handle_callback
       unclear: qualify_need
       default: qualify_need
+
+  clarify_interest:
+    allowed_intents: [interested, not_fit, hesitant, pricing_objection, unclear]
+    templates:
+      default: "Totally fair — is the open question mostly timing, budget, or just needing a clearer one-liner on what we do?"
+    transitions:
+      interested: offer_meeting
+      not_fit: polite_exit
+      pricing_objection: handle_pricing
+      hesitant: clarify_interest
+      unclear: clarify_interest
+      default: clarify_interest
+
+  handle_competitor:
+    allowed_intents: [interested, not_fit, hesitant, callback_request, unclear]
+    templates:
+      default: "Got it — lots of teams run a CRM already. We typically sit alongside that stack to automate the outbound handoffs; worth a 15-minute fit check to see if there's overlap?"
+    transitions:
+      interested: offer_meeting
+      not_fit: polite_exit
+      callback_request: handle_callback
+      hesitant: clarify_interest
+      unclear: handle_competitor
+      default: handle_competitor
+    tools:
+      - id: log_objection
+        when: on_enter
+        params:
+          objection_type: competitor_stack
+          detail: "{{utterance_snippet}}"
+      - id: update_lead_status
+        when: on_enter
+        params:
+          status: objection_competitor
+          note: "{{utterance_snippet}}"
+
+  handle_pricing:
+    allowed_intents: [interested, not_fit, hesitant, timing_objection, unclear]
+    templates:
+      default: "Understood on pricing pressure — most teams compare total hours saved vs. license cost. If we can show ROI on paper, are you open to a short working session?"
+    transitions:
+      interested: offer_meeting
+      not_fit: polite_exit
+      timing_objection: handle_timing
+      hesitant: clarify_interest
+      unclear: handle_pricing
+      default: handle_pricing
+    tools:
+      - id: log_objection
+        when: on_enter
+        params:
+          objection_type: pricing_objection
+          detail: "{{utterance_snippet}}"
+      - id: update_lead_status
+        when: on_enter
+        params:
+          status: objection_pricing
+          note: "{{utterance_snippet}}"
+
+  handle_timing:
+    allowed_intents: [interested, callback_request, hesitant, unclear]
+    templates:
+      default: "Makes sense on timing. Want me to park a 15-minute slot you can accept or decline later — or set a callback window that works better?"
+    transitions:
+      interested: offer_meeting
+      callback_request: handle_callback
+      hesitant: clarify_interest
+      unclear: handle_timing
+      default: handle_timing
+    tools:
+      - id: log_objection
+        when: on_enter
+        params:
+          objection_type: timing_objection
+          detail: "{{utterance_snippet}}"
+
+  handle_procurement:
+    allowed_intents: [interested, procurement_flow, unclear]
+    templates:
+      default: "Thanks for flagging procurement — we can keep this lightweight: a short agenda + security one-pager up front. Want me to line up a stakeholder-ready intro call?"
+    transitions:
+      interested: offer_meeting
+      procurement_flow: handle_procurement
+      unclear: handle_procurement
+      default: handle_procurement
+    tools:
+      - id: log_objection
+        when: on_enter
+        params:
+          objection_type: procurement_flow
+          detail: "{{utterance_snippet}}"
+
+  handle_not_dm:
+    allowed_intents: [interested, callback_request, escalate_request, unclear]
+    templates:
+      default: "Thanks — happy to loop in the right owner. I can send a tight summary they can skim, or escalate to a specialist now. Which works better?"
+    transitions:
+      interested: offer_meeting
+      callback_request: handle_callback
+      escalate_request: escalate_handoff
+      unclear: handle_not_dm
+      default: handle_not_dm
+    tools:
+      - id: log_objection
+        when: on_enter
+        params:
+          objection_type: not_decision_maker
+          detail: "{{utterance_snippet}}"
+
+  escalate_handoff:
+    allowed_intents: [thanks, unclear]
+    templates:
+      default: "Thanks — I've flagged a specialist to pick this up with the right context. You'll get a handoff note shortly."
+    transitions:
+      thanks: wrap_up
+      unclear: wrap_up
+      default: wrap_up
+    tools:
+      - id: escalate_human
+        when: on_enter
+        params:
+          reason: stakeholder_escalation
+          summary: "{{utterance_snippet}}"
+      - id: update_lead_status
+        when: on_enter
+        params:
+          status: escalated
+          note: "{{utterance_snippet}}"
+
+  handle_callback:
+    allowed_intents: [accept_slot, thanks, unclear]
+    templates:
+      default: "Sure — what day or window should we aim for on the callback?"
+    transitions:
+      accept_slot: wrap_up
+      thanks: wrap_up
+      unclear: handle_callback
+      default: handle_callback
+    tools:
+      - id: update_lead_status
+        when: on_enter
+        params:
+          status: callback_intake
+          note: "{{utterance_snippet}}"
+      - id: create_followup_task
+        when: on_exit
+        params:
+          title: "Outbound callback requested"
+          due_hint: "{{preferred_time}}"
+      - id: update_lead_status
+        when: on_exit
+        params:
+          status: callback_requested
+          note: "{{utterance_snippet}}"
+
   answer_faq:
-    allowed_intents: [interested, not_fit, unclear]
+    allowed_intents: [interested, not_fit, feature_question, compliance_question, unclear]
     templates:
       default: "Happy to share more offline — the fastest next step is a 15-minute fit call. Open to Tuesday or Wednesday?"
     transitions:
       interested: offer_meeting
       not_fit: polite_exit
+      feature_question: answer_faq
+      compliance_question: answer_faq
       unclear: answer_faq
       default: answer_faq
+
   offer_meeting:
-    allowed_intents: [accept_slot, decline, unclear]
+    allowed_intents:
+      - accept_slot
+      - meeting_accept
+      - decline
+      - pricing_objection
+      - timing_objection
+      - callback_request
+      - competitor_stack
+      - unclear
     required_slots: [email]
     templates:
       default: "Perfect. What email should I send the invite to?"
     transitions:
       accept_slot: confirm_booking
+      meeting_accept: confirm_booking
       decline: polite_exit
+      pricing_objection: handle_pricing
+      timing_objection: handle_timing
+      callback_request: handle_callback
+      competitor_stack: handle_competitor
       unclear: offer_meeting
       default: offer_meeting
     tools:
@@ -56,6 +254,24 @@ nodes:
         when: on_exit
         params:
           stage: "meeting_offered"
+
+  collect_booking_email:
+    allowed_intents: [accept_slot, meeting_accept, unclear]
+    required_slots: [email]
+    templates:
+      default: "Locked the time — what email should I send the calendar invite to?"
+    transitions:
+      accept_slot: confirm_booking
+      meeting_accept: confirm_booking
+      unclear: collect_booking_email
+      default: collect_booking_email
+    tools:
+      - id: update_lead_status
+        when: on_enter
+        params:
+          status: awaiting_invite_email
+          note: "{{utterance_snippet}}"
+
   confirm_booking:
     allowed_intents: [thanks, unclear]
     templates:
@@ -74,6 +290,12 @@ nodes:
         when: on_enter
         params:
           stage: "meeting_scheduled"
+      - id: update_lead_status
+        when: on_enter
+        params:
+          status: meeting_scheduled
+          note: "{{preferred_time}}"
+
   reschedule:
     allowed_intents: [thanks, unclear]
     templates:
@@ -87,6 +309,7 @@ nodes:
         when: on_enter
         params:
           stage: "reschedule_requested"
+
   polite_exit:
     allowed_intents: [thanks, unclear]
     templates:
@@ -100,6 +323,7 @@ nodes:
         when: on_enter
         params:
           stage: "closed_not_interested"
+
   wrap_up:
     allowed_intents: [thanks, unclear]
     templates:
@@ -108,6 +332,7 @@ nodes:
       thanks: end
       unclear: end
       default: end
+
   end:
     allowed_intents: []
     templates:

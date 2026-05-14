@@ -46,6 +46,51 @@ TOOL_JSON_SCHEMAS: dict[str, dict[str, object]] = {
             "additionalProperties": False,
         },
     },
+    "update_lead_status": {
+        "type": "function",
+        "name": "update_lead_status",
+        "description": "Update pipeline status for the current lead.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "lead_id": {"type": "string"},
+                "status": {"type": "string"},
+                "note": {"type": "string"},
+            },
+            "required": ["status"],
+            "additionalProperties": False,
+        },
+    },
+    "log_objection": {
+        "type": "function",
+        "name": "log_objection",
+        "description": "Record a structured objection for CRM / coaching.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "lead_id": {"type": "string"},
+                "objection_type": {"type": "string"},
+                "detail": {"type": "string"},
+            },
+            "required": ["objection_type"],
+            "additionalProperties": False,
+        },
+    },
+    "create_followup_task": {
+        "type": "function",
+        "name": "create_followup_task",
+        "description": "Create a lightweight follow-up task (e.g. callback).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "lead_id": {"type": "string"},
+                "title": {"type": "string"},
+                "due_hint": {"type": "string"},
+            },
+            "required": ["title"],
+            "additionalProperties": False,
+        },
+    },
 }
 
 

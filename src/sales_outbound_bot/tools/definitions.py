@@ -22,13 +22,36 @@ class EscalateHumanInput(BaseModel):
     summary: str | None = None
 
 
+class UpdateLeadStatusInput(BaseModel):
+    lead_id: str | None = None
+    status: str
+    note: str | None = None
+
+
+class LogObjectionInput(BaseModel):
+    lead_id: str | None = None
+    objection_type: str
+    detail: str | None = None
+
+
+class CreateFollowupTaskInput(BaseModel):
+    lead_id: str | None = None
+    title: str
+    due_hint: str | None = None
+
+
 ToolHandler = Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]]
 
 
 def crm_log_touch(args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     payload = CrmTouchInput.model_validate(args)
     event_id = str(uuid.uuid4())
-    trace = {"tool": "crm_log_touch", "stage": payload.stage, "lead_id": payload.lead_id, "event_id": event_id}
+    trace = {
+        "tool": "crm_log_touch",
+        "stage": payload.stage,
+        "lead_id": payload.lead_id,
+        "event_id": event_id,
+    }
     return {"ok": True, "event_id": event_id, "stage": payload.stage}, trace
 
 
@@ -51,10 +74,52 @@ def escalate_human(args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]
     return {"ok": True, "ticket": ticket}, trace
 
 
+def update_lead_status(args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    payload = UpdateLeadStatusInput.model_validate(args)
+    row_id = str(uuid.uuid4())
+    trace = {
+        "tool": "update_lead_status",
+        "status": payload.status,
+        "lead_id": payload.lead_id,
+        "note": payload.note,
+        "row_id": row_id,
+    }
+    return {"ok": True, "row_id": row_id, "status": payload.status}, trace
+
+
+def log_objection(args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    payload = LogObjectionInput.model_validate(args)
+    oid = str(uuid.uuid4())
+    trace = {
+        "tool": "log_objection",
+        "objection_type": payload.objection_type,
+        "detail": (payload.detail or "")[:500],
+        "lead_id": payload.lead_id,
+        "objection_id": oid,
+    }
+    return {"ok": True, "objection_id": oid}, trace
+
+
+def create_followup_task(args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    payload = CreateFollowupTaskInput.model_validate(args)
+    task_id = str(uuid.uuid4())
+    trace = {
+        "tool": "create_followup_task",
+        "title": payload.title,
+        "due_hint": payload.due_hint,
+        "lead_id": payload.lead_id,
+        "task_id": task_id,
+    }
+    return {"ok": True, "task_id": task_id}, trace
+
+
 TOOL_REGISTRY: dict[str, ToolHandler] = {
     "crm_log_touch": crm_log_touch,
     "schedule_meeting": schedule_meeting,
     "escalate_human": escalate_human,
+    "update_lead_status": update_lead_status,
+    "log_objection": log_objection,
+    "create_followup_task": create_followup_task,
 }
 
 

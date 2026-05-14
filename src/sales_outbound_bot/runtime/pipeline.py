@@ -7,6 +7,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 
 from sales_outbound_bot.memory import append_summary_line, append_turns
+from sales_outbound_bot.runtime.intent_heuristics import heuristic_intent
 from sales_outbound_bot.script.compiler import CompiledScript
 from sales_outbound_bot.settings import Settings
 from sales_outbound_bot.state import GraphState, latest_user_text, render_template
@@ -15,45 +16,18 @@ from sales_outbound_bot.tools import TOOL_REGISTRY, ToolExecutionError, execute_
 logger = logging.getLogger(__name__)
 
 EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
-
-
-def _heuristic_intent(text: str, allowed: list[str]) -> str:
-    lowered = text.lower()
-    if "later" in lowered or "busy" in lowered or "bad time" in lowered:
-        return "busy" if "busy" in allowed else ("reschedule" if "reschedule" in allowed else "unclear")
-    if any(w in lowered for w in ("no thanks", "not interested", "remove", "stop calling")):
-        if "no" in allowed:
-            return "no"
-        if "not_fit" in allowed:
-            return "not_fit"
-    if re.search(r"\bno\b", lowered):
-        if "no" in allowed:
-            return "no"
-        if "not_fit" in allowed:
-            return "not_fit"
-    if any(w in lowered for w in ("yes", "sure", "okay", "go ahead", "speak", "minute")):
-        if "yes" in allowed:
-            return "yes"
-        if "interested" in allowed:
-            return "interested"
-    if any(w in lowered for w in ("tuesday", "wednesday", "thursday", "invite", "calendar", "book")):
-        if "accept_slot" in allowed:
-            return "accept_slot"
-    if "@" in lowered:
-        if "accept_slot" in allowed:
-            return "accept_slot"
-    if any(w in lowered for w in ("thanks", "thank you", "great", "perfect")):
-        if "thanks" in allowed:
-            return "thanks"
-    if any(w in lowered for w in ("not a fit", "not for us", "wrong person")):
-        if "not_fit" in allowed:
-            return "not_fit"
-    if any(w in lowered for w in ("tell me more", "how", "what", "pricing", "cost")):
-        if "need_info" in allowed:
-            return "need_info"
-    if "interested" in allowed and any(w in lowered for w in ("interested", "looking", "evaluate")):
-        return "interested"
-    return "unclear" if "unclear" in allowed else (allowed[0] if allowed else "unclear")
+DAY_TOKENS = (
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "tomorrow",
+    "next week",
+    "this week",
+)
 
 
 def classify_with_llm(text: str, allowed: list[str], settings: Settings) -> str:
@@ -111,7 +85,7 @@ def make_nodes(compiled: CompiledScript, settings: Settings):
         if not text:
             return {"last_intent": None, "last_user_text": ""}
         fast_path = True
-        intent = _heuristic_intent(text, allowed)
+        intent = heuristic_intent(text, allowed)
         if settings.openai_api_key and intent == "unclear":
             try:
                 intent = classify_with_llm(text, allowed, settings)
@@ -148,6 +122,15 @@ def make_nodes(compiled: CompiledScript, settings: Settings):
             current.transitions.get("default", node_id),
         )
 
+        # Slot-aware booking: YAML may point at confirm_booking, but we need an email first.
+        if (
+            next_node == "confirm_booking"
+            and intent in ("meeting_accept", "accept_slot")
+            and not (str(slots.get("email") or "").strip())
+            and "collect_booking_email" in script.nodes
+        ):
+            next_node = "collect_booking_email"
+
         if next_node == node_id:
             return {"tool_trace": trace, "slots": slots}
 
@@ -171,6 +154,15 @@ def make_nodes(compiled: CompiledScript, settings: Settings):
 
         run_tools_for(node_id, "on_exit")
         run_tools_for(next_node, "on_enter")
+
+        trace.append(
+            {
+                "trace_type": "transition",
+                "from_node": node_id,
+                "to_node": next_node,
+                "intent": intent,
+            }
+        )
 
         logger.info(
             "graph_transition",
@@ -210,15 +202,19 @@ def make_nodes(compiled: CompiledScript, settings: Settings):
     def fill_slots(state: GraphState) -> dict[str, Any]:
         text = latest_user_text(list(state.messages or []))
         slots = dict(state.slots or {})
-        node_id = state.current_node or script.entry_node
-        node = script.nodes[node_id]
-        if "email" in node.required_slots:
-            match = EMAIL_RE.search(text)
-            if match:
-                slots["email"] = match.group(0)
-        if "preferred_time" not in slots:
-            lowered = text.lower()
-            for token in ("morning", "afternoon", "evening", "tomorrow"):
+        if text:
+            slots["utterance_snippet"] = text.strip()[:240]
+        match = EMAIL_RE.search(text)
+        if match:
+            slots["email"] = match.group(0)
+        lowered = text.lower()
+        if not slots.get("preferred_time"):
+            for token in DAY_TOKENS:
+                if token in lowered:
+                    slots["preferred_time"] = token
+                    break
+        if not slots.get("preferred_time"):
+            for token in ("morning", "afternoon", "evening"):
                 if token in lowered:
                     slots["preferred_time"] = token
                     break

@@ -1,14 +1,14 @@
 # Architecture
 
-This document supports **AI infrastructure and agent-systems reviews**: boundaries, trust model, and extension seams—without re-stating every line of code.
+This document supports **runtime architecture and orchestration-system reviews**: boundaries, trust model, and extension seams without re-stating every line of code.
 
 ## Positioning
 
 This codebase is a **deterministic graph-based interaction runtime** with **constrained conversational execution**. It is intentionally **not** framed as:
 
-- an open-ended “AI chatbot”,
+- an open-ended chat system,
 - a LangChain tutorial,
-- or an autonomous planning agent.
+- or a planning-driven autonomous runtime.
 
 The **policy artifact** is the YAML script; the **execution artifact** is the compiled LangGraph. Optional LLM usage is a **classifier assist**, not a controller.
 
